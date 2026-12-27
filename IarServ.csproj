@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Version>0.1.0</Version>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <EnableDefaultItems>false</EnableDefaultItems>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(MySqlConnectorDll)' != ''">
+    <DefineConstants>$(DefineConstants);NO_NPGSQL</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MySqlConnectorDll)' == ''">
+    <PackageReference Include="MySqlConnector" Version="2.4.0" />
+    <PackageReference Include="Npgsql" Version="8.0.6" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(MySqlConnectorDll)' != ''">
+    <Reference Include="MySqlConnector">
+      <HintPath>$(MySqlConnectorDll)</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs;Config.cs;Archive/**/*.cs;Assets/**/*.cs;Data/**/*.cs;Jobs/**/*.cs" />
+    <Content Include="appsettings.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

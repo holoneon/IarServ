@@ -45,7 +45,7 @@ public sealed class InventoryArchiveWriteRequest
 {
     private const string STAR_WILDCARD = "*";
 
-    private readonly InventoryStore _inventory;
+    private readonly IInventorySource _inventory;
     private readonly IAssetSource _assets;
     private readonly Guid _principal;
     private readonly ArchiveOptions _options;
@@ -66,7 +66,7 @@ public sealed class InventoryArchiveWriteRequest
     public int AssetsWritten { get; private set; }
     public int PossibleNotAssets => _possibleNotFound.Count;
 
-    public InventoryArchiveWriteRequest(InventoryStore inventory, IAssetSource assets, Guid principal,
+    public InventoryArchiveWriteRequest(IInventorySource inventory, IAssetSource assets, Guid principal,
         ArchiveOptions options, IArchiveProgress progress, int fetchConcurrency)
     {
         _inventory = inventory;

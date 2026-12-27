@@ -6,7 +6,7 @@ namespace IarServ.Data;
 /// Reads the Robust XInventory tables (inventoryfolders / inventoryitems) and UserAccounts
 /// directly. Stands in for IInventoryService + IUserAccountService in the region-side code.
 /// </summary>
-public sealed class InventoryStore
+public sealed class InventoryStore : IInventorySource
 {
     private readonly Db _db;
     public InventoryStore(Db db) => _db = db;
@@ -133,6 +133,16 @@ public sealed class InventoryTree
 
     public int FolderCount { get; private set; }
     public int ItemCount { get; private set; }
+
+    /// <summary>Create a sorted tree from rows supplied by a non-SQL provider.</summary>
+    public static InventoryTree FromRows(IEnumerable<InventoryFolder> folders, IEnumerable<InventoryItem> items)
+    {
+        var tree = new InventoryTree();
+        foreach (var folder in folders) tree.AddFolder(folder);
+        foreach (var item in items) tree.AddItem(item);
+        tree.Sort();
+        return tree;
+    }
 
     internal void AddFolder(InventoryFolder f)
     {

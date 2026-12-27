@@ -54,6 +54,16 @@ POST /{uuid}   {"path":"/Objects","noassets":false,"exclude":["…"],"excludeFol
 
 `--home` is not implemented, because it also requires rewriting creator data inside object assets.
 
+### Inventory providers
+
+The archive writer and job manager depend on `IInventorySource`. The existing
+`InventoryStore` implementation is registered by default, so database settings
+and archive behavior are unchanged. Alternate providers can implement the same
+interface and use `InventoryTree.FromRows` to construct a sorted inventory
+from retrieved records. Asset retrieval already uses `IAssetSource`.
+
+The remote Kittycat transport is not implemented by this refactor.
+
 ### Example
 
 ```sh
@@ -84,6 +94,13 @@ Settings come from `appsettings.json`, from environment variables such as
 | `Assets.Url` | | The Robust asset server, for example `http://robust:8003`. Assets are read from `GET /assets/{id}` and the base64 `<Data>` is decoded. |
 
 ## Build and run
+
+A database-free test exercises the inventory source abstraction and verifies a
+generated archive's entry order, creator, item and asset contents:
+
+```sh
+dotnet run --project test/ProviderSmoke/ProviderSmoke.csproj -c Release
+```
 
 ```sh
 dotnet publish -c Release -o /opt/iarserv
