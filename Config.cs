@@ -22,18 +22,19 @@ public sealed class IarServOptions
 
     public DbOptions Inventory { get; set; } = new();
     public AssetOptions Assets { get; set; } = new();
+    public KittycatOptions Kittycat { get; set; } = new();
 }
 
 public sealed class DbOptions
 {
-    /// <summary>mysql | pgsql</summary>
+    /// <summary>mysql | pgsql | kittycat</summary>
     public string Provider { get; set; } = "mysql";
     public string ConnectionString { get; set; } = "";
 }
 
 public sealed class AssetOptions
 {
-    /// <summary>db | fsassets | http</summary>
+    /// <summary>db | fsassets | http | kittycat</summary>
     public string Source { get; set; } = "db";
 
     /// <summary>For db / fsassets. Empty = same provider/connection as Inventory.</summary>
@@ -47,4 +48,12 @@ public sealed class AssetOptions
     /// <summary>http: Robust asset service base URL, e.g. http://robust.example:8003</summary>
     public string Url { get; set; } = "";
     public int HttpTimeoutSeconds { get; set; } = 60;
+}
+
+public sealed class KittycatOptions
+{
+    /// <summary>HTTPS URL of the installed kittycat.php file, without a query string.</summary>
+    public string Url { get; set; } = "";
+    public string ApiKey { get; set; } = "";
+    public int TimeoutSeconds { get; set; } = 180;
 }

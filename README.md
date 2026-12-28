@@ -62,7 +62,7 @@ and archive behavior are unchanged. Alternate providers can implement the same
 interface and use `InventoryTree.FromRows` to construct a sorted inventory
 from retrieved records. Asset retrieval already uses `IAssetSource`.
 
-The remote Kittycat transport is not implemented by this refactor.
+The optional Kittycat HTTPS provider is also available. See [Kittycat setup](#kittycat-setup) below.
 
 ### Example
 
@@ -92,6 +92,98 @@ Settings come from `appsettings.json`, from environment variables such as
 | `Assets.Provider` / `Assets.ConnectionString` | (empty) | Leave empty to use the inventory database. |
 | `Assets.FsBaseDir` / `Assets.FsSpoolDir` | | FSAssets `BaseDirectory` and `SpoolDirectory`. Both the `abc/def/HASH.gz` and `ab/cd/ef/ghij/HASH.gz` layouts are tried. |
 | `Assets.Url` | | The Robust asset server, for example `http://robust:8003`. Assets are read from `GET /assets/{id}` and the base64 `<Data>` is decoded. |
+
+## Kittycat setup
+
+One PHP file on the participating grid is sufficient. It requires a 64-bit
+PHP 8.4 installation with PDO MySQL and cURL. The grid's inventory database
+must be MySQL/MariaDB. The configured private ROBUST asset service must provide
+the normal AssetBase XML endpoint. No OpenSim module or Composer is needed.
+
+**1. Grid operator:** Generate a unique secret:
+
+```sh
+php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'
+```
+
+Create a read-only local database user (replace the database and password):
+
+```sql
+CREATE USER 'kittycat'@'127.0.0.1' IDENTIFIED BY 'REPLACE_WITH_RANDOM_PASSWORD';
+GRANT SELECT ON robust.inventoryfolders TO 'kittycat'@'127.0.0.1';
+GRANT SELECT ON robust.inventoryitems TO 'kittycat'@'127.0.0.1';
+GRANT SELECT (PrincipalID, FirstName, LastName) ON robust.UserAccounts TO 'kittycat'@'127.0.0.1';
+```
+
+**2. Grid operator:** Copy `kittycat.php` to an HTTPS-enabled PHP site and
+edit its configuration block. Configure the local database, API key, and
+`allowed_avatars` (UUID list; explicitly use `'*'` only to enroll all avatars).
+Make sure the web server executes the file rather than serving PHP source.
+If desired, supply the API key and database password through the existing
+PHP-FPM configuration as `KITTYCAT_API_KEY` and `KITTYCAT_DB_PASSWORD`.
+The file must not be published with real credentials in Git.
+The optional peer IP allowlist uses the actual server-provided REMOTE_ADDR.
+Do not make the database or private ROBUST port accessible externally.
+If TLS terminates before PHP, set the trusted FastCGI HTTPS parameter.
+
+Complete IARs need nested assets. Set `allow_grid_asset_reads` to true and
+configure `asset_url` to the grid's local/private ROBUST URL. **This explicitly
+grants the authenticated Kittycat grid credential read access to the entire
+asset namespace by UUID**, even when the avatar allowlist is restricted. It is
+not per-asset authorization; only enroll a trusted backup operator.
+Leave false for inventory-only backups. Limit ingress and request rates
+at the HTTPS server where possible. The shim does not accept arbitrary SQL,
+writes, avatar passwords, or arbitrary upstream URLs.
+
+**3. Grid operator:** Test authenticated connectivity and schema compatibility
+using the API key in an environment variable, without placing it in a URL:
+
+```sh
+read -rs KITTYCAT_KEY; echo
+curl --fail -sS -H "X-Kittycat-Key: $KITTYCAT_KEY" \
+  'https://grid.example/kittycat.php?op=capabilities'
+unset KITTYCAT_KEY
+```
+
+The result reports version 1, inventory schema accessibility, and whether
+grid-wide asset reads are enabled. The capability request does not verify the
+asset service; the first real backup must be verified.
+
+**4. Kittycat worker operator:** Configure a separate IarServ instance for
+each enrolled grid, with a distinct loopback port, API key and WorkDir.
+For remote mode configure both sources; they must not be mixed:
+
+```json
+{
+  "IarServ": {
+    "Listen": "http://127.0.0.1:6021",
+    "ApiKey": "REPLACE_WITH_SEPARATE_WORKER_SECRET",
+    "WorkDir": "/var/lib/kittycat/grid-1/iar-jobs",
+    "Inventory": { "Provider": "kittycat" },
+    "Assets": { "Source": "kittycat" },
+    "Kittycat": {
+      "Url": "https://grid.example/kittycat.php",
+      "ApiKey": "REPLACE_WITH_GRID_SECRET",
+      "TimeoutSeconds": 180
+    }
+  }
+}
+```
+
+The worker API key is mandatory in remote mode and must be different from the grid key.
+Supply the worker configuration privately, or use environment variables such
+as `IarServ__Kittycat__ApiKey`, and manage access to job files. HTTPS certificates
+are validated normally; redirects are disabled. Remote inventory retrieval uses
+one bulk snapshot for an enrolled avatar; creator names and assets are resolved
+on demand. Responses are bounded (128 MiB on the worker, 64 MiB ROBUST XML
+by default on the shim). Larger installations may need tuned PHP memory/timeout
+limits and a future paginated protocol. The database snapshot covers inventory
+folders and items, but not concurrent changes to the independent asset service.
+
+This first version supports IARs only, and does not yet include the customer
+portal, per-job asset authorization, fingerprints, or incremental snapshots.
+Treat it as a pilot for a trusted grid and verify restored archives before
+relying on it for disaster recovery.
 
 ## Build and run
 

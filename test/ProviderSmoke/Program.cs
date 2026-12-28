@@ -48,6 +48,7 @@ Require(progress.Items == 1 && progress.Assets == 1 && progress.Missing == 0, "p
 Require(source.RootRequests == 1 && source.TreeRequests == 1 && source.CreatorRequests == 1,
     "archiver uses injected inventory provider");
 Console.WriteLine("Provider smoke test passed.");
+await KittycatProviderSmoke.RunAsync();
 
 static void Require(bool condition, string description)
 {

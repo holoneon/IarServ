@@ -29,9 +29,37 @@ builder.Configuration.GetSection("IarServ").Bind(opt);
 builder.WebHost.UseUrls(opt.Listen.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
 builder.Services.AddSingleton(opt);
 builder.Services.AddHttpClient("assets", c => c.Timeout = TimeSpan.FromSeconds(Math.Max(5, opt.Assets.HttpTimeoutSeconds)));
-builder.Services.AddSingleton(new Db(opt.Inventory.Provider, opt.Inventory.ConnectionString));
-builder.Services.AddSingleton<IInventorySource, InventoryStore>();
-builder.Services.AddSingleton(sp => AssetSourceFactory.Create(opt, sp.GetRequiredService<IHttpClientFactory>()));
+bool remoteInventory = string.Equals(opt.Inventory.Provider, "kittycat", StringComparison.OrdinalIgnoreCase);
+bool remoteAssets = string.Equals(opt.Assets.Source, "kittycat", StringComparison.OrdinalIgnoreCase);
+if (remoteInventory != remoteAssets)
+    throw new InvalidOperationException("Kittycat inventory and assets must use the same remote grid; set both providers to kittycat.");
+if (remoteInventory)
+{
+    if (string.IsNullOrWhiteSpace(opt.ApiKey) || opt.ApiKey == opt.Kittycat.ApiKey)
+        throw new InvalidOperationException("A separate IarServ.ApiKey is required in Kittycat mode.");
+    builder.Services.AddHttpClient("kittycat", c =>
+    {
+        c.Timeout = TimeSpan.FromSeconds(Math.Clamp(opt.Kittycat.TimeoutSeconds, 5, 1800));
+        c.MaxResponseContentBufferSize = 128L * 1024 * 1024;
+    })
+        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+        {
+            AllowAutoRedirect = false,
+            UseCookies = false,
+            AutomaticDecompression = System.Net.DecompressionMethods.GZip |
+                                     System.Net.DecompressionMethods.Deflate
+        });
+    builder.Services.AddSingleton(sp => new KittycatClient(
+        sp.GetRequiredService<IHttpClientFactory>().CreateClient("kittycat"), opt.Kittycat));
+    builder.Services.AddSingleton<IInventorySource, KittycatInventorySource>();
+    builder.Services.AddSingleton<IAssetSource, KittycatAssetSource>();
+}
+else
+{
+    builder.Services.AddSingleton(new Db(opt.Inventory.Provider, opt.Inventory.ConnectionString));
+    builder.Services.AddSingleton<IInventorySource, InventoryStore>();
+    builder.Services.AddSingleton(sp => AssetSourceFactory.Create(opt, sp.GetRequiredService<IHttpClientFactory>()));
+}
 builder.Services.AddSingleton<JobManager>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<JobManager>());
 
