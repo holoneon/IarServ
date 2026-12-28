@@ -64,7 +64,7 @@ public sealed class Job : IArchiveProgress
 public sealed class JobManager : BackgroundService
 {
     private readonly IarServOptions _opt;
-    private readonly InventoryStore _inventory;
+    private readonly IInventorySource _inventory;
     private readonly IAssetSource _assets;
     private readonly ILogger<JobManager> _log;
     private readonly ConcurrentDictionary<string, Job> _jobs = new();
@@ -73,7 +73,7 @@ public sealed class JobManager : BackgroundService
 
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
 
-    public JobManager(IarServOptions opt, InventoryStore inventory, IAssetSource assets, ILogger<JobManager> log)
+    public JobManager(IarServOptions opt, IInventorySource inventory, IAssetSource assets, ILogger<JobManager> log)
     {
         _opt = opt;
         _inventory = inventory;

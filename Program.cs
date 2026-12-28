@@ -30,7 +30,7 @@ builder.WebHost.UseUrls(opt.Listen.Split(';', StringSplitOptions.RemoveEmptyEntr
 builder.Services.AddSingleton(opt);
 builder.Services.AddHttpClient("assets", c => c.Timeout = TimeSpan.FromSeconds(Math.Max(5, opt.Assets.HttpTimeoutSeconds)));
 builder.Services.AddSingleton(new Db(opt.Inventory.Provider, opt.Inventory.ConnectionString));
-builder.Services.AddSingleton<InventoryStore>();
+builder.Services.AddSingleton<IInventorySource, InventoryStore>();
 builder.Services.AddSingleton(sp => AssetSourceFactory.Create(opt, sp.GetRequiredService<IHttpClientFactory>()));
 builder.Services.AddSingleton<JobManager>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<JobManager>());
@@ -59,7 +59,7 @@ if (!string.IsNullOrEmpty(opt.ApiKey))
 
 app.MapGet("/health", () => Results.Ok(new { ok = true }));
 
-app.MapPost("/{avatar}", async (string avatar, HttpRequest req, JobManager jobs, InventoryStore inv, CancellationToken ct) =>
+app.MapPost("/{avatar}", async (string avatar, HttpRequest req, JobManager jobs, IInventorySource inv, CancellationToken ct) =>
 {
     if (!Guid.TryParse(avatar, out var avatarId) || avatarId == Guid.Empty)
         return Results.BadRequest(new { error = "path must be an avatar UUID" });

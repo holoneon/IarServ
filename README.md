@@ -54,6 +54,16 @@ POST /{uuid}   {"path":"/Objects","noassets":false,"exclude":["…"],"excludeFol
 
 `--home` is not implemented, because it also requires rewriting creator data inside object assets.
 
+### Inventory providers
+
+The archive writer and job manager depend on `IInventorySource`. The existing
+`InventoryStore` implementation is registered by default, so database settings
+and archive behavior are unchanged. Alternate providers can implement the same
+interface and use `InventoryTree.FromRows` to construct a sorted inventory
+from retrieved records. Asset retrieval already uses `IAssetSource`.
+
+The remote Kittycat transport is not implemented by this refactor.
+
 ### Example
 
 ```sh
@@ -85,12 +95,25 @@ Settings come from `appsettings.json`, from environment variables such as
 
 ## Build and run
 
+Requires a .NET 10 SDK (for example, SDK 10.0.405, which includes the
+.NET 10.0.16 servicing release). The service targets `net10.0` and uses the
+installed compatible ASP.NET Core and .NET 10 runtimes.
+
+
+A database-free test exercises the inventory source abstraction and verifies a
+generated archive's entry order, creator, item and asset contents:
+
+```sh
+dotnet run --project test/ProviderSmoke/ProviderSmoke.csproj -c Release
+```
+
 ```sh
 dotnet publish -c Release -o /opt/iarserv
 cd /opt/iarserv && dotnet IarServ.dll
 ```
 
-To build without NuGet access (MySQL only), use a locally built `MySqlConnector.dll`:
+To build without NuGet access (MySQL only), use a locally built `MySqlConnector.dll`
+from version 2.6.2 or newer. Do not reuse the vulnerable 2.4.0 DLL:
 
 ```sh
 dotnet build -c Release -p:MySqlConnectorDll=/path/to/MySqlConnector.dll
