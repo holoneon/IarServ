@@ -74,6 +74,19 @@ curl -o avatar.iar localhost:6020/jobs/$ID/file
 
 ## Configuration
 
+Create your private local configuration before running the service:
+
+```sh
+umask 077
+cp -n appsettings.json.example appsettings.json
+```
+
+Edit `appsettings.json` with your own credentials. The example is tracked in
+Git; real `appsettings.json` files and environment-specific `appsettings.*.json`
+files are ignored. The project can build or publish without local settings;
+configuration can also be supplied at runtime via environment variables.
+Do not commit or distribute copies of private settings from build outputs.
+
 Settings come from `appsettings.json`, from environment variables such as
 `IarServ__Inventory__ConnectionString=…`, or from command-line arguments such as
 `--IarServ:Listen=http://0.0.0.0:6020`.
