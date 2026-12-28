@@ -95,6 +95,11 @@ Settings come from `appsettings.json`, from environment variables such as
 
 ## Build and run
 
+Requires a .NET 10 SDK (for example, SDK 10.0.405, which includes the
+.NET 10.0.16 servicing release). The service targets `net10.0` and uses the
+installed compatible ASP.NET Core and .NET 10 runtimes.
+
+
 A database-free test exercises the inventory source abstraction and verifies a
 generated archive's entry order, creator, item and asset contents:
 
@@ -107,7 +112,8 @@ dotnet publish -c Release -o /opt/iarserv
 cd /opt/iarserv && dotnet IarServ.dll
 ```
 
-To build without NuGet access (MySQL only), use a locally built `MySqlConnector.dll`:
+To build without NuGet access (MySQL only), use a locally built `MySqlConnector.dll`
+from version 2.6.2 or newer. Do not reuse the vulnerable 2.4.0 DLL:
 
 ```sh
 dotnet build -c Release -p:MySqlConnectorDll=/path/to/MySqlConnector.dll
