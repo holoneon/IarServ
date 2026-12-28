@@ -1,0 +1,7 @@
+# Local configuration and credentials (keep appsettings.json.example tracked)
+appsettings.json
+appsettings.*.json
+
+# Local .NET build output
+bin/
+obj/

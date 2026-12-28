@@ -13,19 +13,22 @@
     "JobRetentionHours": 24,
     "MaxConcurrentJobs": 2,
     "AssetFetchConcurrency": 8,
-
     "Inventory": {
       "Provider": "mysql",
-      "ConnectionString": "Server=localhost;Port=3306;Database=simbeach;User ID=simbeach;Password=awef33.kjEEd7;SslMode=None;Pooling=true;Max Pool Size=300;Protocol=tcp;OldGuids=True;"
+      "ConnectionString": "Server=localhost;Database=robust;User ID=opensim;Password=CHANGE_ME;"
     },
-
+    "Kittycat": {
+      "Url": "",
+      "ApiKey": "",
+      "TimeoutSeconds": 180
+    },
     "Assets": {
-      "Source": "http",
+      "Source": "db",
       "Provider": "",
       "ConnectionString": "",
       "FsBaseDir": "",
       "FsSpoolDir": "",
-      "Url": "http://10.99.0.12:6000",
+      "Url": "",
       "HttpTimeoutSeconds": 60
     }
   }
