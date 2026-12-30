@@ -47,8 +47,19 @@ Require(reader.GetNextEntry() is null, "no extra entries");
 Require(progress.Items == 1 && progress.Assets == 1 && progress.Missing == 0, "progress counts");
 Require(source.RootRequests == 1 && source.TreeRequests == 1 && source.CreatorRequests == 1,
     "archiver uses injected inventory provider");
+var captureWriter = new CaptureWriter();
+var captureProgress = new Progress();
+var captureRequest = new InventoryArchiveWriteRequest(source, assetSource, principal,
+    new ArchiveOptions { Creators = true }, captureProgress, 1);
+var beforeCapture = assetSource.Reads;
+var capturedTree = await captureRequest.CaptureInventoryAsync(captureWriter, CancellationToken.None);
+Require(captureWriter.Entries.Count == 2 && captureWriter.Entries[0].Path == "archive.xml",
+    "snapshot captures only control and inventory");
+Require(assetSource.Reads == beforeCapture && capturedTree.AllItems.Single().ID == itemId,
+    "snapshot inventory capture needs no asset fetching");
 Console.WriteLine("Provider smoke test passed.");
 await KittycatProviderSmoke.RunAsync();
+await SnapshotSmoke.RunAsync();
 
 static void Require(bool condition, string description)
 {
@@ -86,9 +97,11 @@ sealed class FakeInventorySource(Guid principal, InventoryFolder root, Inventory
 
 sealed class FakeAssetSource(AssetData asset) : IAssetSource
 {
+    public int Reads { get; private set; }
     public Task<AssetData?> GetAsync(Guid id, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        Reads++;
         return Task.FromResult<AssetData?>(id == asset.Id ? asset : null);
     }
     public Task<bool> ExistsAsync(Guid id, CancellationToken ct)
@@ -109,4 +122,13 @@ sealed class Progress : IArchiveProgress
     public void AssetSaved() => Assets++;
     public void AssetMissing(Guid id) => Missing++;
     public void Log(string message) { }
+}
+
+sealed class CaptureWriter : IArchiveEntryWriter
+{
+    public List<(string Path, byte[] Data)> Entries { get; } = new();
+    public void WriteDir(string path) => WriteFile(path, Array.Empty<byte>());
+    public void WriteFile(string path, string data) => WriteFile(path, System.Text.Encoding.UTF8.GetBytes(data));
+    public void WriteFile(string path, byte[] data) => Entries.Add((path, data));
+    public void Close() { }
 }

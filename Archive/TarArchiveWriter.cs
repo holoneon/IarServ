@@ -7,7 +7,7 @@ namespace IarServ.Archive;
 /// GNU ././@LongLink entries for paths over 100 bytes, and directories as '5' entries.
 /// Paths are written as UTF-8 (OpenSim writes ASCII, which turns non-ASCII folder names into '?').
 /// </summary>
-public sealed class TarArchiveWriter
+public sealed class TarArchiveWriter : IArchiveEntryWriter
 {
     private readonly Stream _s;
     private static readonly byte[] Zero512 = new byte[512];
@@ -77,4 +77,12 @@ public sealed class TarArchiveWriter
 
     private static void Octal(long value, int width, byte[] dst, int off) =>
         Ascii(Convert.ToString(value, 8).PadLeft(width, '0'), dst, off);
+}
+
+public interface IArchiveEntryWriter
+{
+    void WriteDir(string path);
+    void WriteFile(string path, string data);
+    void WriteFile(string path, byte[] data);
+    void Close();
 }

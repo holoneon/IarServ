@@ -16,7 +16,11 @@ using IarServ.Archive;
 using IarServ.Assets;
 using IarServ.Data;
 using IarServ.Jobs;
+using IarServ.Snapshots;
 
+// CLI modes use the same private appsettings/environment configuration.
+string[] cli = args.Length > 0 && (args[0] is "snapshot" or "restore-snapshot") ? args : [];
+if (cli.Length > 0) args = [];
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
     Args = args,
@@ -25,6 +29,12 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 
 var opt = new IarServOptions();
 builder.Configuration.GetSection("IarServ").Bind(opt);
+
+if (cli.Length > 0 && cli[0] == "restore-snapshot")
+{
+    Environment.ExitCode = await SnapshotCommands.RestoreAsync(opt, cli);
+    return;
+}
 
 builder.WebHost.UseUrls(opt.Listen.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
 builder.Services.AddSingleton(opt);
@@ -64,6 +74,13 @@ builder.Services.AddSingleton<JobManager>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<JobManager>());
 
 var app = builder.Build();
+if (cli.Length > 0)
+{
+    Environment.ExitCode = await SnapshotCommands.BackupAsync(opt, cli,
+        app.Services.GetRequiredService<IInventorySource>(), app.Services.GetRequiredService<IAssetSource>());
+    await app.DisposeAsync();
+    return;
+}
 var log = app.Logger;
 log.LogInformation("IarServ listening on {Listen}; inventory {Provider}; assets from {Assets}",
     opt.Listen, opt.Inventory.Provider, app.Services.GetRequiredService<IAssetSource>().Describe());

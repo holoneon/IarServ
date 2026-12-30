@@ -52,7 +52,7 @@ public sealed class InventoryArchiveWriteRequest
     private readonly IArchiveProgress _progress;
     private readonly int _fetchConcurrency;
 
-    private TarArchiveWriter _writer = null!;
+    private IArchiveEntryWriter _writer = null!;
     private InventoryTree _tree = null!;
     private readonly Dictionary<Guid, UserAccount?> _users = new();
 
@@ -79,13 +79,46 @@ public sealed class InventoryArchiveWriteRequest
 
     public async Task ExecuteAsync(Stream saveStream, CancellationToken ct)
     {
+        _writer = new TarArchiveWriter(saveStream);
         bool saveAssets = !_options.NoAssets || _options.SkipBadAssets;
+        await WriteInventoryAsync(saveAssets, ct, false);
+        if (saveAssets)
+        {
+            _progress.Log($"Items reference {_queue.Count} assets directly; following references");
+            await GatherAndWriteAssetsAsync(ct);
+            _progress.Log($"Wrote {AssetsWritten} assets, {_missing.Count} missing, {_possibleNotFound.Count} possible references were not assets");
+        }
+        else
+            _progress.Log("Not saving assets (noassets)");
+        _writer.Close();
+    }
+
+    // Only inventory/control entries and root asset IDs; no source assets are fetched.
+    public async Task<InventoryTree> CaptureInventoryAsync(IArchiveEntryWriter writer, CancellationToken ct)
+    {
+        if (_options.SkipBadAssets || _options.NoAssets)
+            throw new InvalidOperationException("Snapshot requires full inventory.");
+        _writer = writer;
+        await WriteInventoryAsync(true, ct, true);
+        _writer.Close();
+        return _tree;
+    }
+
+    private async Task WriteInventoryAsync(bool saveAssets, CancellationToken ct, bool snapshot)
+    {
         string? filter = string.IsNullOrWhiteSpace(_options.Perm) ? null : _options.Perm.ToUpperInvariant();
 
-        var rootFolder = await _inventory.GetRootFolderAsync(_principal, ct)
-            ?? throw new InventoryArchiverException($"No inventory root folder for avatar {_principal}");
-
+        // Ordinary IAR mode retains its existing provider contract. Snapshot mode
+        // selects the root from the same inventory read as the manifest's rows.
+        var rootFolder = snapshot ? null : await _inventory.GetRootFolderAsync(_principal, ct);
         _tree = await _inventory.LoadTreeAsync(_principal, ct);
+        if (snapshot)
+        {
+            var roots = _tree.GetFolders(Guid.Empty);
+            rootFolder = roots.FirstOrDefault(f => f.Name == InventoryFolder.ROOT_FOLDER_NAME) ?? roots.FirstOrDefault();
+        }
+        if (rootFolder is null)
+            throw new InventoryArchiverException($"No inventory root folder for avatar {_principal}");
         _progress.Log($"Loaded inventory: {_tree.FolderCount} folders, {_tree.ItemCount} items");
 
         // ---- path resolution, as in Execute() ----
@@ -123,8 +156,6 @@ public sealed class InventoryArchiveWriteRequest
         if (inventoryFolder is null && inventoryItem is null)
             throw new InventoryArchiverException($"Aborted save.  Could not find inventory path {invPath}");
 
-        _writer = new TarArchiveWriter(saveStream);
-
         // Control file must be first.
         _writer.WriteFile(ArchiveConstants.CONTROL_FILE_PATH, CreateControlFile(saveAssets));
 
@@ -139,16 +170,6 @@ public sealed class InventoryArchiveWriteRequest
             await SaveInvItemAsync(inventoryItem, ArchiveConstants.INVENTORY_PATH, saveAssets, filter, ct);
         }
 
-        if (saveAssets)
-        {
-            _progress.Log($"Items reference {_queue.Count} assets directly; following references");
-            await GatherAndWriteAssetsAsync(ct);
-            _progress.Log($"Wrote {AssetsWritten} assets, {_missing.Count} missing, {_possibleNotFound.Count} possible references were not assets");
-        }
-        else
-            _progress.Log("Not saving assets (noassets)");
-
-        _writer.Close();
     }
 
     // ---------------------------------------------------------------- inventory
