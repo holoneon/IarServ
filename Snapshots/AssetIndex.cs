@@ -50,30 +50,35 @@ internal sealed class AssetIndex(string connectionString, string repository, Gui
         if (record.Asset.Id != id || record.Asset.Length < 0)
             throw new InvalidDataException("Cached asset record ID or length mismatch.");
         _ = B2Store.AssetKey(record.Asset.Sha256);
-        return record;
+        var storage = AssetCodec.Validate(record.Asset.Codec, record.Asset.StoredLength, record.Asset.Length);
+        return record with { Asset = record.Asset with { StoredLength = storage.StoredLength } };
     }
 
-    public async Task<bool> HasBlobAsync(string sha, int length, CancellationToken ct)
+    public async Task<BlobStorage?> FindBlobAsync(string sha, int length, CancellationToken ct)
     {
         await using var c = await OpenAsync(ct);
         using var q = c.CreateCommand();
-        q.CommandText = "SELECT bytes FROM kittycat_blobs_v1 WHERE repository=@r AND sha256=@sha";
+        q.CommandText = "SELECT bytes,codec,stored_bytes FROM kittycat_blobs_v1 WHERE repository=@r AND sha256=@sha";
         q.Parameters.AddWithValue("@r", repository);
         q.Parameters.AddWithValue("@sha", sha);
-        var result = await q.ExecuteScalarAsync(ct);
-        if (result is null) return false;
-        if (Convert.ToInt64(result) != length) throw new InvalidDataException("Cached blob length mismatch.");
-        return true;
+        await using var row = await q.ExecuteReaderAsync(ct);
+        if (!await row.ReadAsync(ct)) return null;
+        if (Convert.ToInt64(row.GetValue(0)) != length) throw new InvalidDataException("Cached blob length mismatch.");
+        int? stored = row.IsDBNull(2) ? null : Convert.ToInt32(row.GetValue(2));
+        return AssetCodec.Validate(row.GetString(1), stored, length);
     }
 
-    public async Task AddBlobAsync(string sha, int length, CancellationToken ct)
+    public async Task AddBlobAsync(string sha, int length, BlobStorage storage, CancellationToken ct)
     {
+        _ = AssetCodec.Validate(storage.Codec, storage.StoredLength, length);
         await using var c = await OpenAsync(ct);
         using var q = c.CreateCommand();
-        q.CommandText = "INSERT INTO kittycat_blobs_v1(repository,sha256,bytes) VALUES(@r,@sha,@bytes)";
+        q.CommandText = "INSERT INTO kittycat_blobs_v1(repository,sha256,bytes,codec,stored_bytes) VALUES(@r,@sha,@bytes,@codec,@stored)";
         q.Parameters.AddWithValue("@r", repository);
         q.Parameters.AddWithValue("@sha", sha);
         q.Parameters.AddWithValue("@bytes", length);
+        q.Parameters.AddWithValue("@codec", storage.Codec);
+        q.Parameters.AddWithValue("@stored", storage.StoredLength);
         await q.ExecuteNonQueryAsync(ct);
     }
 

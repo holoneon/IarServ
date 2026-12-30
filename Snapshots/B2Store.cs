@@ -41,27 +41,43 @@ internal sealed class B2Store : IDisposable, IAssetBlobStore
         return $"kittycat/v1/assets/sha256/{hash[..2]}/{hash}";
     }
 
-    // No PUT if a previous interrupted run uploaded this exact object before indexing it.
-    public async Task<bool> EnsureAssetAsync(string hash, byte[] data, CancellationToken ct)
+    // Keep one stable object key per original SHA-256, independent of codec.
+    // A crash after PUT and before SQL can be recovered from B2 metadata.
+    public async Task<BlobWriteResult> EnsureAssetAsync(string hash, byte[] data, CancellationToken ct)
     {
+        if (data.Length > AssetCodec.MaxAssetBytes) throw new InvalidDataException("Asset exceeds the supported size limit.");
         var key = AssetKey(hash);
         try
         {
             using var existing = await _s3.GetObjectAsync(new GetObjectRequest
                 { BucketName = _bucket, Key = key }, ct);
-            var found = await SHA256.HashDataAsync(existing.ResponseStream, ct);
-            if (!CryptographicOperations.FixedTimeEquals(found, Convert.FromHexString(hash)))
-                throw new InvalidDataException("Existing B2 asset failed hash verification: " + hash);
-            return false;
+            var codecKey = existing.Metadata.Keys.FirstOrDefault(k =>
+                k.Equals("kittycat-codec", StringComparison.OrdinalIgnoreCase) ||
+                k.Equals("x-amz-meta-kittycat-codec", StringComparison.OrdinalIgnoreCase));
+            string codec = codecKey is null ? AssetCodec.Raw : existing.Metadata[codecKey];
+            using var memory = new MemoryStream();
+            var buffer = new byte[65536];
+            int n;
+            while ((n = await existing.ResponseStream.ReadAsync(buffer.AsMemory(), ct)) != 0)
+            {
+                if (memory.Length + n > data.Length)
+                    throw new InvalidDataException("Existing B2 asset exceeds expected size.");
+                memory.Write(buffer, 0, n);
+            }
+            byte[] stored = memory.ToArray();
+            _ = AssetCodec.DecodeAndVerify(stored, codec, data.Length, hash);
+            return new(new(codec, stored.Length), false);
         }
         catch (AmazonS3Exception e) when (e.StatusCode == HttpStatusCode.NotFound)
         {
-            await PutAsync(key, data, "application/octet-stream", ct);
-            return true;
+            var encoded = AssetCodec.Encode(data);
+            await PutAsync(key, encoded.Data, encoded.Storage.Codec == AssetCodec.Zstd
+                ? "application/zstd" : "application/octet-stream", ct, encoded.Storage.Codec);
+            return new(encoded.Storage, true);
         }
     }
 
-    public async Task PutAsync(string key, byte[] data, string contentType, CancellationToken ct)
+    public async Task PutAsync(string key, byte[] data, string contentType, CancellationToken ct, string? codec = null)
     {
         using var input = new MemoryStream(data, writable: false);
         var request = new PutObjectRequest
@@ -72,21 +88,21 @@ internal sealed class B2Store : IDisposable, IAssetBlobStore
         };
         // Signed payload, HTTPS and SDK integrity checks remain enabled.
         request.Metadata.Add("sha256", Hash(data));
+        if (codec != null) request.Metadata.Add("kittycat-codec", codec);
         await _s3.PutObjectAsync(request, ct);
     }
 
     public async Task<byte[]> ReadAssetAsync(AssetReference asset, CancellationToken ct)
     {
-        if (asset.Length < 0 || asset.Length > 128 * 1024 * 1024)
-            throw new InvalidDataException("Invalid asset size.");
+        var storage = AssetCodec.Validate(asset.Codec, asset.StoredLength, asset.Length);
         using var response = await _s3.GetObjectAsync(new GetObjectRequest
             { BucketName = _bucket, Key = AssetKey(asset.Sha256) }, ct);
-        var bytes = new byte[asset.Length];
+        var bytes = new byte[storage.StoredLength];
         await response.ResponseStream.ReadExactlyAsync(bytes, ct);
         var extra = new byte[1];
-        if (await response.ResponseStream.ReadAsync(extra.AsMemory(), ct) != 0 || Hash(bytes) != asset.Sha256)
-            throw new InvalidDataException($"B2 asset {asset.Id} failed length/hash verification.");
-        return bytes;
+        if (await response.ResponseStream.ReadAsync(extra.AsMemory(), ct) != 0)
+            throw new InvalidDataException($"B2 asset {asset.Id} failed stored length verification.");
+        return AssetCodec.DecodeAndVerify(bytes, storage.Codec, asset.Length, asset.Sha256);
     }
 
     public async Task<bool> HasManifestAsync(string key, CancellationToken ct)

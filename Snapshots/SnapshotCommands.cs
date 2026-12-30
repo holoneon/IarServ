@@ -70,7 +70,8 @@ internal static class SnapshotCommands
                         {
                             state = "unchanged", manifest = previous.Key, items = manifest.Items.Length,
                             assets = manifest.Assets.Count, cached = walk.Cached, downloaded = walk.Downloaded,
-                            uploaded = walk.Uploaded, missing = manifest.Missing.Length,
+                            uploaded = walk.Uploaded, uploadedOriginalBytes = walk.UploadedOriginalBytes,
+                            uploadedStoredBytes = walk.UploadedStoredBytes, missing = manifest.Missing.Length,
                             unparsed = manifest.Unparsed.Count, unreachable = manifest.UnreachableItems,
                         }, Json));
                         return;
@@ -83,15 +84,16 @@ internal static class SnapshotCommands
                 await using (var gzip = new GZipStream(compressed, CompressionLevel.Fastest, leaveOpen: true))
                     await JsonSerializer.SerializeAsync(gzip, manifest, Json, ct);
                 if (compressed.Length > 256L * 1024 * 1024)
-                    throw new InvalidDataException("Snapshot manifest exceeds the v1 compressed size limit.");
+                    throw new InvalidDataException("Snapshot manifest exceeds the compressed size limit.");
                 var data = compressed.ToArray();
-                string key = $"kittycat/v1/snapshots/{grid:D}/avatars/{avatar:D}/{timestamp:yyyyMMddTHHmmssZ}-{manifest.SnapshotId:N}/{B2Store.Hash(data)}.json.gz";
+                string key = $"kittycat/v2/snapshots/{grid:D}/avatars/{avatar:D}/{timestamp:yyyyMMddTHHmmssZ}-{manifest.SnapshotId:N}/{B2Store.Hash(data)}.json.gz";
                 await b2.PutAsync(key, data, "application/gzip", ct);
                 await index.AddSnapshotAsync(manifest, key, fingerprint, ct);
                 Console.WriteLine(JsonSerializer.Serialize(new
                 {
                     state = "done", manifest = key, items = manifest.Items.Length, assets = manifest.Assets.Count,
-                    cached = walk.Cached, downloaded = walk.Downloaded, uploaded = walk.Uploaded,
+                    cached = walk.Cached, downloaded = walk.Downloaded, uploaded = walk.Uploaded, uploadedOriginalBytes = walk.UploadedOriginalBytes,
+                    uploadedStoredBytes = walk.UploadedStoredBytes,
                     missing = manifest.Missing.Length, unparsed = manifest.Unparsed.Count,
                     unreachable = manifest.UnreachableItems, manifestBytes = data.Length,
                 }, Json));
@@ -102,7 +104,8 @@ internal static class SnapshotCommands
 
     public static async Task<int> RestoreAsync(IarServOptions options, string[] args)
     {
-        if (args.Length != 3 || !args[1].StartsWith("kittycat/v1/snapshots/", StringComparison.Ordinal) ||
+        if (args.Length != 3 || !(args[1].StartsWith("kittycat/v1/snapshots/", StringComparison.Ordinal) ||
+            args[1].StartsWith("kittycat/v2/snapshots/", StringComparison.Ordinal)) ||
             !args[1].EndsWith(".json.gz", StringComparison.Ordinal))
         {
             Console.Error.WriteLine("Usage: restore-snapshot MANIFEST_OBJECT_KEY OUTPUT.iar");
@@ -116,9 +119,18 @@ internal static class SnapshotCommands
             using var gzip = new GZipStream(input, CompressionMode.Decompress);
             var manifest = await JsonSerializer.DeserializeAsync<SnapshotManifest>(gzip, Json, ct)
                 ?? throw new InvalidDataException("Empty manifest.");
-            if (manifest.Version != 1 || manifest.Avatar == Guid.Empty || manifest.GridId == Guid.Empty ||
+            if (manifest.Version is not (1 or 2) || manifest.Avatar == Guid.Empty || manifest.GridId == Guid.Empty ||
                 manifest.Entries.Count == 0 || manifest.Entries[0].Path != "archive.xml")
                 throw new InvalidDataException("Invalid snapshot version or contents.");
+            foreach (var asset in manifest.Assets)
+            {
+                if (manifest.Version == 1 && asset.Codec != AssetCodec.Raw)
+                    throw new InvalidDataException("Unexpected compression in a v1 manifest.");
+                if (manifest.Version == 2 && asset.StoredLength is null)
+                    throw new InvalidDataException("Missing stored length in a v2 manifest.");
+                _ = AssetCodec.Validate(asset.Codec, asset.StoredLength, asset.Length);
+                _ = B2Store.AssetKey(asset.Sha256);
+            }
             if (manifest.Assets.Select(a => a.Id).Distinct().Count() != manifest.Assets.Count)
                 throw new InvalidDataException("Duplicate asset IDs in manifest.");
 

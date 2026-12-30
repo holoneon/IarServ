@@ -22,6 +22,7 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="AWSSDK.S3" Version="4.0.104.11" />
+    <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
     <Compile Include="Program.cs;Config.cs;Archive/**/*.cs;Assets/**/*.cs;Data/**/*.cs;Jobs/**/*.cs;Snapshots/**/*.cs" />
     <Content Include="appsettings.json" Condition="Exists('appsettings.json')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="appsettings.json.example" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

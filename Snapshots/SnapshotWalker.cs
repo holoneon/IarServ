@@ -7,9 +7,12 @@ public sealed class SnapshotWalker(IAssetIndex index, IAssetBlobStore b2, IAsset
 {
     private readonly SemaphoreSlim[] _hashLocks = Enumerable.Range(0, 256).Select(_ => new SemaphoreSlim(1)).ToArray();
     private int _cached, _downloaded, _uploaded;
+    private long _uploadedOriginalBytes, _uploadedStoredBytes;
     public int Cached => _cached;
     public int Downloaded => _downloaded;
     public int Uploaded => _uploaded;
+    public long UploadedOriginalBytes => Interlocked.Read(ref _uploadedOriginalBytes);
+    public long UploadedStoredBytes => Interlocked.Read(ref _uploadedStoredBytes);
 
     public async Task FillAsync(SnapshotManifest manifest, IEnumerable<Guid> roots, CancellationToken ct)
     {
@@ -90,18 +93,28 @@ public sealed class SnapshotWalker(IAssetIndex index, IAssetBlobStore b2, IAsset
         // Different UUIDs may contain identical bytes. Only one uploader per hash
         // in the active worker. Database named lock serializes workers.
         var stripe = _hashLocks[Convert.ToByte(hash[..2], 16)];
+        BlobStorage storage;
         await stripe.WaitAsync(ct);
         try
         {
-            if (!await index.HasBlobAsync(hash, asset.Data.Length, ct))
+            var existing = await index.FindBlobAsync(hash, asset.Data.Length, ct);
+            if (existing is null)
             {
-                if (await b2.EnsureAssetAsync(hash, asset.Data, ct))
+                var result = await b2.EnsureAssetAsync(hash, asset.Data, ct);
+                storage = AssetCodec.Validate(result.Storage.Codec, result.Storage.StoredLength, asset.Data.Length);
+                if (result.Uploaded)
+                {
                     Interlocked.Increment(ref _uploaded);
-                await index.AddBlobAsync(hash, asset.Data.Length, ct);
+                    Interlocked.Add(ref _uploadedOriginalBytes, asset.Data.Length);
+                    Interlocked.Add(ref _uploadedStoredBytes, storage.StoredLength);
+                }
+                await index.AddBlobAsync(hash, asset.Data.Length, storage, ct);
             }
+            else storage = existing;
         }
         finally { stripe.Release(); }
-        var record = new IndexedAsset(new AssetReference(id, asset.Type, hash, asset.Data.Length),
+        var record = new IndexedAsset(new AssetReference(id, asset.Type, hash, asset.Data.Length)
+            { Codec = storage.Codec, StoredLength = storage.StoredLength },
             definite.Where(x => x != Guid.Empty).Order().ToArray(),
             possible.Where(x => x != Guid.Empty && !definite.Contains(x)).Order().ToArray(), warning);
         await index.AddAssetAsync(record, ct);

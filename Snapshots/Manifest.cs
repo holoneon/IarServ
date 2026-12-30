@@ -4,14 +4,21 @@ using IarServ.Data;
 
 namespace IarServ.Snapshots;
 
-// Format v1: all IAR entries (except assets), original inventory rows, immutable
+// Format v2: all IAR entries (except assets), original inventory rows, immutable
 // binary payload references, and explicit gaps. No dependency on MariaDB for restore.
 public sealed record InventoryEntry(string Path, byte[] Data);
-public sealed record AssetReference(Guid Id, sbyte Type, string Sha256, int Length);
+public sealed record AssetReference(Guid Id, sbyte Type, string Sha256, int Length)
+{
+    // Old v1 manifests omitted these properties and stored raw bytes.
+    public string Codec { get; init; } = AssetCodec.Raw;
+    public int? StoredLength { get; init; }
+}
+public sealed record BlobStorage(string Codec, int StoredLength);
+public sealed record BlobWriteResult(BlobStorage Storage, bool Uploaded);
 public sealed record IndexedAsset(AssetReference Asset, Guid[] Definite, Guid[] Possible, string? Warning);
 public sealed class SnapshotManifest
 {
-    public int Version { get; init; } = 1;
+    public int Version { get; init; } = 2;
     public Guid GridId { get; init; }
     public Guid Avatar { get; init; }
     public Guid SnapshotId { get; init; }
