@@ -131,6 +131,9 @@ public sealed class InventoryTree
     private static readonly List<InventoryFolder> NoFolders = new();
     private static readonly List<InventoryItem> NoItems = new();
 
+    public IEnumerable<InventoryFolder> AllFolders => _childFolders.Values.SelectMany(x => x);
+    public IEnumerable<InventoryItem> AllItems => _childItems.Values.SelectMany(x => x);
+
     public int FolderCount { get; private set; }
     public int ItemCount { get; private set; }
 

@@ -30,6 +30,15 @@
       "FsSpoolDir": "",
       "Url": "",
       "HttpTimeoutSeconds": 60
+    },
+    "Snapshots": {
+      "GridId": "",
+      "ConnectionString": "Server=localhost;Database=kittycat_queue;User ID=kittycat;Password=CHANGE_ME;",
+      "Endpoint": "",
+      "Region": "",
+      "Bucket": "",
+      "AccessKey": "",
+      "SecretKey": ""
     }
   }
 }

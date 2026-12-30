@@ -48,6 +48,7 @@ public sealed class InventoryItem
     /// <summary>Mirror of InventoryItemBase.CreatorIdentification setter.</summary>
     public string CreatorIdentification
     {
+        get => string.IsNullOrEmpty(CreatorData) ? CreatorId : CreatorId + ";" + CreatorData;
         init
         {
             if (string.IsNullOrEmpty(value)) { CreatorId = Guid.Empty.ToString(); return; }

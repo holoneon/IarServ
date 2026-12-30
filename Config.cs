@@ -23,6 +23,7 @@ public sealed class IarServOptions
     public DbOptions Inventory { get; set; } = new();
     public AssetOptions Assets { get; set; } = new();
     public KittycatOptions Kittycat { get; set; } = new();
+    public SnapshotOptions Snapshots { get; set; } = new();
 }
 
 public sealed class DbOptions
@@ -56,4 +57,16 @@ public sealed class KittycatOptions
     public string Url { get; set; } = "";
     public string ApiKey { get; set; } = "";
     public int TimeoutSeconds { get; set; } = 180;
+}
+
+public sealed class SnapshotOptions
+{
+    // A stable UUID for the originating grid; never reuse it for a different grid.
+    public string GridId { get; set; } = "";
+    public string ConnectionString { get; set; } = "";
+    public string Endpoint { get; set; } = "";
+    public string Region { get; set; } = "";
+    public string Bucket { get; set; } = "";
+    public string AccessKey { get; set; } = "";
+    public string SecretKey { get; set; } = "";
 }
